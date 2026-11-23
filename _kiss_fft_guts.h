@@ -78,7 +78,7 @@ union kiss_fft_pack_align { void *p; int i; kiss_fft_cpx c; };
           (m).i = sround( smul((a).r,(b).i) + smul((a).i,(b).r) ); }while(0)
 
 #   define DIVSCALAR(x,k) \
-    (x) = sround( smul(  x, SAMP_MAX/k ) )
+    (x) = sround( smul(  x, (SAMPPROD)(1u<<FRACBITS)/k ) )
 
 #   define C_FIXDIV(c,div) \
     do {    DIVSCALAR( (c).r , div);  \
