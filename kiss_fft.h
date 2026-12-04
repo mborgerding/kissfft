@@ -70,6 +70,26 @@ extern "C" {
 # ifndef KISS_FFT_FREE
 #  define KISS_FFT_FREE free
 # endif
+#elif defined(HAVE_NEON)
+# include <arm_neon.h>
+# define kiss_fft_scalar float32x4_t
+# ifndef KISS_FFT_MALLOC
+#  if defined(_WIN32)
+#   define KISS_FFT_MALLOC(nbytes) _aligned_malloc(nbytes, 16)
+#  else
+#   include <stdlib.h>
+inline void *_kiss_fft_posix_memalign(size_t nbytes) {
+    void *ptr;
+    return posix_memalign(&ptr, 16, nbytes) == 0 ? ptr : 0;
+}
+#   define KISS_FFT_MALLOC(nbytes) _kiss_fft_posix_memalign(nbytes)
+#  endif
+#  ifndef KISS_FFT_FREE
+#   define KISS_FFT_FREE free
+#  endif
+#  define KISS_FFT_ALIGN_CHECK(ptr)
+#  define KISS_FFT_ALIGN_SIZE_UP(size) ((size + 15UL) & ~0xFUL)
+# endif
 #else
 # include <xmmintrin.h>
 # define kiss_fft_scalar __m128
