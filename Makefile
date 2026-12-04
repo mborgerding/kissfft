@@ -136,6 +136,8 @@ else ifeq "$(KISSFFT_DATATYPE)" "simd"
 	TYPEFLAGS += -DUSE_SIMD=1 -DHAVE_LASX=1 -mlasx
   else ifeq "$(HAVE_LSX)" "lsx"
 	TYPEFLAGS += -DUSE_SIMD=1 -DHAVE_LSX=1 -mlsx
+  else ifeq "$(HAVE_NEON)" "neon"
+	TYPEFLAGS += -DUSE_SIMD=1 -DHAVE_NEON=1 -mfpu=neon
   else
 	TYPEFLAGS += -DUSE_SIMD=1 -msse
   endif

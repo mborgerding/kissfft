@@ -300,6 +300,8 @@ void direct_file_filter(
             outval = (__m256)(__lasx_xvreplgr2vr_w(0));
 #elif defined(HAVE_LSX)
             outval = (__m128)(__lsx_vreplgr2vr_w(0));
+#elif defined(HAVE_NEON)
+            outval = vdupq_n_f32(0);
 #else
             outval = _mm_set1_ps(0);
 #endif
@@ -319,6 +321,8 @@ void direct_file_filter(
 #elif defined(HAVE_LSX)
             outval.i = (__m128)(__lsx_vreplgr2vr_w(0));
             outval.r = outval.i;
+#elif defined(HAVE_NEON)
+            outval.r = outval.i = vdupq_n_f32(0);
 #else
             outval.r = outval.i = _mm_set1_ps(0);
 #endif
