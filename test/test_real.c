@@ -7,15 +7,21 @@
  */
 #include "kiss_fftr.h"
 #include "_kiss_fft_guts.h"
-#include <sys/times.h>
 #include <time.h>
+#ifndef _MSC_VER
+#include <sys/times.h>
 #include <unistd.h>
+#endif
 
 static double cputime(void)
 {
+#ifdef _MSC_VER
+    return (double)clock() / CLOCKS_PER_SEC;
+#else
     struct tms t;
     times(&t);
     return (double)(t.tms_utime + t.tms_stime)/  sysconf(_SC_CLK_TCK) ;
+#endif
 }
 
 static
@@ -92,15 +98,20 @@ int main(int argc,char ** argv)
             return 1;
         }
     }
-    kiss_fft_cpx cin[nfft];
-    kiss_fft_cpx cout[nfft];
-    kiss_fft_cpx sout[nfft];
+    /* heap allocated: MSVC does not support variable length arrays */
+    kiss_fft_cpx *cin = malloc(nfft * sizeof(kiss_fft_cpx));
+    kiss_fft_cpx *cout = malloc(nfft * sizeof(kiss_fft_cpx));
+    kiss_fft_cpx *sout = malloc(nfft * sizeof(kiss_fft_cpx));
     kiss_fft_cfg  kiss_fft_state;
     kiss_fftr_cfg  kiss_fftr_state;
 
-    kiss_fft_scalar rin[nfft+2];
-    kiss_fft_scalar rout[nfft+2];
+    kiss_fft_scalar *rin = malloc((nfft+2) * sizeof(kiss_fft_scalar));
+    kiss_fft_scalar *rout = malloc((nfft+2) * sizeof(kiss_fft_scalar));
     kiss_fft_scalar zero;
+    if (cin==NULL || cout==NULL || sout==NULL || rin==NULL || rout==NULL) {
+        fprintf(stderr,"Error: out of memory\n");
+        return 1;
+    }
     memset(&zero,0,sizeof(zero) ); // ugly way of setting short,int,float,double, or __m128 to zero
 
     srand(time(0));
@@ -149,7 +160,7 @@ int main(int argc,char ** argv)
     kiss_fft_state = kiss_fft_alloc(nfft,1,0,0);
     kiss_fftr_state = kiss_fftr_alloc(nfft,1,0,0);
 
-    memset(cin,0,sizeof(cin));
+    memset(cin,0,nfft*sizeof(kiss_fft_cpx));
 #if 1
     for (i=1;i< nfft/2;++i) {
         //cin[i].r = (kiss_fft_scalar)(rand()-RAND_MAX/2);
@@ -187,6 +198,11 @@ int main(int argc,char ** argv)
             nfft,1, snr_compare(cout,sout,nfft/2) );
     free(kiss_fft_state);
     free(kiss_fftr_state);
+    free(cin);
+    free(cout);
+    free(sout);
+    free(rin);
+    free(rout);
 
     return 0;
 }

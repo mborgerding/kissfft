@@ -10,7 +10,11 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
+#include "wincompat.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #include "kiss_fft.h"
 #include "kiss_fftndr.h"
@@ -179,6 +183,10 @@ int get_dims(char * arg,int * dims)
 
 int main(int argc,char ** argv)
 {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     int isinverse=0;
     int isreal=0;
     FILE *fin=stdin;

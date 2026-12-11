@@ -12,6 +12,11 @@ function(add_kissfft_test_executable NAME)
 
     add_test(NAME ${NAME} COMMAND ${NAME})
     set_tests_properties(${NAME} PROPERTIES TIMEOUT 3600)
+    if(WIN32 AND NOT KISSFFT_STATIC)
+        # test executables live in test/<config>, the shared library in <config>
+        set_tests_properties(${NAME} PROPERTIES
+            ENVIRONMENT "PATH=$<TARGET_FILE_DIR:kissfft>;$ENV{PATH}")
+    endif()
 endfunction()
 
 set(KISSFFT_TEST_NUMFFTS 10000)
@@ -37,9 +42,13 @@ if(KISSFFT_FLOAT)
 else()
     set(fftw3_pkg fftw3)
 endif()
-pkg_check_modules(fftw3 REQUIRED IMPORTED_TARGET ${fftw3_pkg})
-add_kissfft_test_executable(bm_fftw benchfftw.c pstats.c)
-target_link_libraries(bm_fftw PRIVATE PkgConfig::fftw3)
+pkg_check_modules(fftw3 IMPORTED_TARGET ${fftw3_pkg})
+if(fftw3_FOUND)
+    add_kissfft_test_executable(bm_fftw benchfftw.c pstats.c)
+    target_link_libraries(bm_fftw PRIVATE PkgConfig::fftw3)
+else()
+    message(STATUS "FFTW3 (${fftw3_pkg}) not found; skipping bm_fftw benchmark")
+endif()
 
 add_kissfft_test_executable(st twotonetest.c)
 
@@ -80,4 +89,8 @@ list(APPEND TESTKISS_PY_ENV "KISSFFT_OPENMP=${KISSFFT_OPENMP}")
 set_tests_properties(testkiss.py PROPERTIES
     TIMEOUT 3600
     ENVIRONMENT "${TESTKISS_PY_ENV}"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:fastfilt>")
+if(WIN32 AND NOT KISSFFT_STATIC)
+    set_tests_properties(testkiss.py PROPERTIES
+        ENVIRONMENT "PATH=$<TARGET_FILE_DIR:kissfft>;$ENV{PATH};${TESTKISS_PY_ENV}")
+endif()

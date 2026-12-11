@@ -15,14 +15,18 @@ install(TARGETS fastconv fastconvr fft
 # psdpng does not build with "simd" datatype
 if(NOT KISSFFT_DATATYPE MATCHES "simd")
     include(FindPkgConfig)
-    pkg_check_modules(libpng REQUIRED IMPORTED_TARGET libpng)
-    add_kissfft_executable(psdpng psdpng.c)
-    target_link_libraries(psdpng PRIVATE PkgConfig::libpng)
-    install(TARGETS psdpng
-        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-        PUBLIC_HEADER DESTINATION ${PKGINCLUDEDIR})
+    pkg_check_modules(libpng IMPORTED_TARGET libpng)
+    if(libpng_FOUND)
+        add_kissfft_executable(psdpng psdpng.c)
+        target_link_libraries(psdpng PRIVATE PkgConfig::libpng)
+        install(TARGETS psdpng
+            ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            PUBLIC_HEADER DESTINATION ${PKGINCLUDEDIR})
+    else()
+        message(STATUS "libpng not found; skipping psdpng tool")
+    endif()
 endif()
 
 #FIXME: dumphdr.c is not available
