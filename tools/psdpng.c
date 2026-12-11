@@ -10,7 +10,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
+#include "wincompat.h"
 #include <png.h>
 
 #include "kiss_fft.h"

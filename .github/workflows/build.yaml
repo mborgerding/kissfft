@@ -78,12 +78,12 @@ jobs:
           -A x64
           -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake
           -DCMAKE_BUILD_TYPE=Release
-          -DKISSFFT_TEST=OFF
-          -DKISSFFT_TOOLS=OFF
+          -DKISSFFT_TEST=ON
+          -DKISSFFT_TOOLS=ON
 
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      #- name: Test
-      #  working-directory: build
-      #  run: ctest -C Release --output-on-failure
+      - name: Test
+        working-directory: build
+        run: ctest -C Release --output-on-failure

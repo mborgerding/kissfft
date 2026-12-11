@@ -21,6 +21,9 @@ util = './fastfilt-' + datatype
 if openmp == '1' or openmp == 'ON':
     util = util + '-openmp'
 
+if sys.platform.startswith('win'):
+    util += '.exe'
+
 minsnr = 90
 if datatype == 'double':
     dtype = np.float64

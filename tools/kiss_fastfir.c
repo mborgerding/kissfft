@@ -249,10 +249,18 @@ size_t kiss_fastfir(
 }
 
 #ifdef FAST_FILT_UTIL
-#include <unistd.h>
+#include "wincompat.h"
 #include <sys/types.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#endif
 #include <assert.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#define fileno _fileno
+#define write _write
+#endif
 
 static
 void direct_file_filter(
@@ -408,6 +416,10 @@ void do_file_filter(
 
 int main(int argc,char**argv)
 {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     kffsamp_t * h;
     int use_direct=0;
     size_t nh,nfft=0;

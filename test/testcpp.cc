@@ -11,13 +11,21 @@
 #include <cstdlib>
 #include <typeinfo>
 
+#ifndef _MSC_VER
 #include <sys/time.h>
+#else
+#include <ctime>
+#endif
 static inline
 double curtime(void)
 {
+#ifdef _MSC_VER
+    return (double)std::clock() / CLOCKS_PER_SEC;
+#else
     struct timeval tv;
     gettimeofday(&tv, NULL);
     return (double)tv.tv_sec + (double)tv.tv_usec*.000001;
+#endif
 }
 
 using namespace std;

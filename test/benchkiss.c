@@ -7,8 +7,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/times.h>
-#include <unistd.h>
+#include "wincompat.h"
 #include "kiss_fft.h"
 #include "kiss_fftr.h"
 #include "kiss_fftnd.h"

@@ -12,6 +12,10 @@
 #include "kiss_fftr.h"
 #include <limits.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 
 static
 double two_tone_test( int nfft, int bin1,int bin2)
