@@ -172,6 +172,41 @@ void kiss_fftnd(kiss_fftnd_cfg st,const kiss_fft_cpx *fin,kiss_fft_cpx *fout)
         return;
     }
 
+#if defined(KISS_FFT_HAVE_OPT) && !defined(_OPENMP) && KISS_FFT_OPT_MAX >= 32
+    if (st->ndims == 2 && st->dimprod <= KISS_FFT_OPT_MAX
+        && st->states[0]->opt_perm != NULL
+        && st->states[1]->opt_perm != NULL) {
+        const kiss_fft_cfg st0 = st->states[0];
+        const kiss_fft_cfg st1 = st->states[1];
+        const int d0 = st->dims[0];
+        const int d1 = st->dims[1];
+        kiss_fft_scalar mid_r[KISS_FFT_OPT_MAX];
+        kiss_fft_scalar mid_i[KISS_FFT_OPT_MAX];
+        kiss_fft_scalar re[KISS_FFT_OPT_MAX / 2];
+        kiss_fft_scalar im[KISS_FFT_OPT_MAX / 2];
+        int col, row;
+
+        for (col = 0; col < d1; ++col) {
+            kiss_fft_scalar *mr = mid_r + col * d0;
+            kiss_fft_scalar *mi = mid_i + col * d0;
+            const int start_stage = kf_opt_gather_cpx(st0, fin + col, d1, mr, mi);
+            kf_opt_run_stages(st0, mr, mi, start_stage);
+        }
+
+        for (row = 0; row < d0; ++row) {
+            kiss_fft_cpx *dst = fout + row * d1;
+            const int start_stage = kf_opt_gather_soa(st1, mid_r + row, mid_i + row, d0, re, im);
+            int j;
+            kf_opt_run_stages(st1, re, im, start_stage);
+            for (j = 0; j < d1; ++j) {
+                dst[j].r = re[j];
+                dst[j].i = im[j];
+            }
+        }
+        return;
+    }
+#endif
+
     /*arrange it so the last bufout == fout*/
     if ( st->ndims & 1 ) {
         bufout = fout;

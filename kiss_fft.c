@@ -6,6 +6,7 @@
  *  See COPYING file for more information.
  */
 
+#include <stddef.h>
 #include <stdint.h>
 #include "_kiss_fft_guts.h"
 /* The guts header contains all the multiplication and addition macros that are defined for
@@ -327,6 +328,28 @@ void kf_factor(int n,int * facbuf)
     } while (n > 1);
 }
 
+#ifdef KISS_FFT_HAVE_OPT
+static void kf_build_perm(
+        const int *factors,
+        int f_off,
+        int fstride,
+        int *out,
+        int *out_idx
+        )
+{
+    const int p = factors[0];
+    const int m = factors[1];
+    int j;
+    if (m == 1) {
+        for (j = 0; j < p; ++j)
+            out[(*out_idx)++] = f_off + j * fstride;
+    } else {
+        for (j = 0; j < p; ++j)
+            kf_build_perm(factors + 2, f_off + j * fstride, fstride * p, out, out_idx);
+    }
+}
+#endif
+
 /*
  *
  * User-callable function to allocate all necessary storage space for the fft.
@@ -343,8 +366,38 @@ kiss_fft_cfg kiss_fft_alloc(int nfft,int inverse_fft,void * mem,size_t * lenmem 
     if (nfft <= 0 || (size_t)nfft >= (SIZE_MAX - 2*sizeof(struct kiss_fft_state))/sizeof(kiss_fft_cpx))
         return NULL;
 
-    size_t memneeded = KISS_FFT_ALIGN_SIZE_UP(sizeof(struct kiss_fft_state)
-        + sizeof(kiss_fft_cpx)*(nfft-1)); /* twiddle factors*/
+    size_t base_size = sizeof(struct kiss_fft_state)
+        + sizeof(kiss_fft_cpx)*(size_t)(nfft-1); /* twiddle factors*/
+    size_t memneeded = KISS_FFT_ALIGN_SIZE_UP(KISS_FFT_PACK_SIZE_UP(base_size));
+
+#ifdef KISS_FFT_HAVE_OPT
+    int tmp_factors[2*MAXFACTORS];
+    int nstages = 0;
+    size_t tw_count = 0;
+    size_t off_perm = 0;
+    size_t off_tw_re = 0;
+    size_t off_tw_im = 0;
+    const int use_opt = (nfft >= 2 && nfft <= KISS_FFT_OPT_MAX);
+    if (use_opt) {
+        int fidx = 0;
+        kf_factor(nfft, tmp_factors);
+        while (1) {
+            const int p = tmp_factors[fidx];
+            const int m = tmp_factors[fidx + 1];
+            ++nstages;
+            if (p >= 2 && p <= 5)
+                tw_count += (size_t)(p - 1) * (size_t)m;
+            fidx += 2;
+            if (m == 1)
+                break;
+        }
+        off_perm = KISS_FFT_PACK_SIZE_UP(base_size);
+        off_tw_re = off_perm + KISS_FFT_PACK_SIZE_UP(sizeof(int) * (size_t)nfft);
+        off_tw_im = off_tw_re + KISS_FFT_PACK_SIZE_UP(sizeof(kiss_fft_scalar) * tw_count);
+        memneeded = KISS_FFT_ALIGN_SIZE_UP(
+            off_tw_im + KISS_FFT_PACK_SIZE_UP(sizeof(kiss_fft_scalar) * tw_count));
+    }
+#endif
 
     if ( lenmem==NULL ) {
         st = ( kiss_fft_cfg)KISS_FFT_MALLOC( memneeded );
@@ -366,7 +419,52 @@ kiss_fft_cfg kiss_fft_alloc(int nfft,int inverse_fft,void * mem,size_t * lenmem 
             kf_cexp(st->twiddles+i, phase );
         }
 
+#ifdef KISS_FFT_HAVE_OPT
+        if (use_opt) {
+            char *base_ptr = (char *)st;
+            int out_idx = 0;
+            int s;
+            int tw_pos = 0;
+
+            memcpy(st->factors, tmp_factors, sizeof(int) * 2 * (size_t)nstages);
+            st->nstages = nstages;
+            st->opt_perm = (int *)(void *)(base_ptr + off_perm);
+            st->opt_tw_re = tw_count ? (kiss_fft_scalar *)(void *)(base_ptr + off_tw_re) : NULL;
+            st->opt_tw_im = tw_count ? (kiss_fft_scalar *)(void *)(base_ptr + off_tw_im) : NULL;
+
+            kf_build_perm(st->factors, 0, 1, st->opt_perm, &out_idx);
+
+            for (s = 0; s < nstages; ++s) {
+                const int rev = nstages - 1 - s;
+                const int p = st->factors[2 * rev];
+                const int m = st->factors[2 * rev + 1];
+                const int fstride = nfft / (p * m);
+                st->stage_p[s] = p;
+                st->stage_m[s] = m;
+                st->stage_fstride[s] = fstride;
+                st->stage_tw_off[s] = tw_pos;
+                if (p >= 2 && p <= 5) {
+                    int mult, k;
+                    for (mult = 1; mult < p; ++mult) {
+                        for (k = 0; k < m; ++k) {
+                            const kiss_fft_cpx tw = st->twiddles[mult * k * fstride];
+                            st->opt_tw_re[tw_pos] = tw.r;
+                            st->opt_tw_im[tw_pos] = tw.i;
+                            ++tw_pos;
+                        }
+                    }
+                }
+            }
+        } else {
+            st->nstages = 0;
+            st->opt_perm = NULL;
+            st->opt_tw_re = NULL;
+            st->opt_tw_im = NULL;
+            kf_factor(nfft, st->factors);
+        }
+#else
         kf_factor(nfft,st->factors);
+#endif
     }
     return st;
 }
@@ -374,14 +472,28 @@ kiss_fft_cfg kiss_fft_alloc(int nfft,int inverse_fft,void * mem,size_t * lenmem 
 
 void kiss_fft_stride(kiss_fft_cfg st,const kiss_fft_cpx *fin,kiss_fft_cpx *fout,int in_stride)
 {
+    if (fin == fout && fout == NULL) {
+        KISS_FFT_ERROR("fout buffer NULL.");
+        return;
+    }
+#if defined(KISS_FFT_HAVE_OPT) && !defined(_OPENMP)
+    if (st->opt_perm != NULL) {
+        kiss_fft_scalar re[KISS_FFT_OPT_MAX];
+        kiss_fft_scalar im[KISS_FFT_OPT_MAX];
+        const int n = st->nfft;
+        const int start_stage = kf_opt_gather_cpx(st, fin, in_stride, re, im);
+        int i;
+        kf_opt_run_stages(st, re, im, start_stage);
+        for (i = 0; i < n; ++i) {
+            fout[i].r = re[i];
+            fout[i].i = im[i];
+        }
+        return;
+    }
+#endif
     if (fin == fout) {
         //NOTE: this is not really an in-place FFT algorithm.
         //It just performs an out-of-place FFT into a temp buffer
-        if (fout == NULL){
-            KISS_FFT_ERROR("fout buffer NULL.");
-        return;
-        }
-
         kiss_fft_cpx * tmpbuf = (kiss_fft_cpx*)KISS_FFT_TMP_ALLOC( sizeof(kiss_fft_cpx)*st->nfft);
         if (tmpbuf == NULL){
             KISS_FFT_ERROR("Memory allocation error.");
