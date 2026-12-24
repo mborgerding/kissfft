@@ -121,6 +121,38 @@ def dofft(x, isreal):
     p.wait()
     return np.reshape(res, dims)
 
+def run_util(args, data=b''):
+    'run the fft utility on raw bytes, return (exit code, number of output scalars)'
+    from subprocess import run, PIPE
+    print(' '.join([util] + args))
+    p = run([util] + args, input=data, stdout=PIPE)
+    return p.returncode, len(p.stdout) // np.dtype(dtype).itemsize
+
+def test_large_real():
+    # 1024 * 2048 * 2 * 1025 does not fit in 32 bits
+    rows, cols = 1024, 2048
+    bins = rows * 2 * (cols // 2 + 1)
+    dims = '{0},{1}'.format(rows, cols)
+    zeros = np.zeros(bins, dtype)
+
+    for args, nin, nout in ((['-R'], rows * cols, bins), (['-R', '-i'], bins, rows * cols)):
+        got = run_util(args + ['-n', dims], zeros[:nin].tobytes())
+        if got != (0, nout):
+            print('FAIL: expected (0, {0}), got {1}'.format(nout, got))
+            sys.exit(1)
+
+def test_bad_arguments():
+    'bad arguments must end in an error message and exit code 1, not in a crash'
+    for args in (['-n', '0'], ['-n', '-8'], ['-n', '4,0'], ['-R', '-n', '4,0'], ['-R', '-n', '0,4'],
+                 ['-R', '-n', '5'], ['-R', '-n', '4,5'],
+                 ['-n', ','.join(['1'] * 200)],
+                 ['-n', '8', os.path.join('no-such-directory', 'in')],
+                 ['-n', '8', '-', os.path.join('no-such-directory', 'out')]):
+        got = run_util(args)
+        if got != (1, 0):
+            print('FAIL: expected (1, 0), got {0}'.format(got))
+            sys.exit(1)
+
 def main() -> None:
     opts, args = getopt.getopt(sys.argv[1:], 'r')
     opts = dict(opts)
@@ -133,6 +165,9 @@ def main() -> None:
 
     for dim in range(1, 4):
         test_fft(dim)
+
+    test_large_real()
+    test_bad_arguments()
 
 
 if __name__ == "__main__":

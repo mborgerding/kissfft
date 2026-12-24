@@ -15,6 +15,29 @@
 #include "kiss_fft.h"
 #include "kiss_fftndr.h"
 
+#define MAXDIMS 32
+
+/* every transform needs its cfg and both buffers */
+static
+void check_alloc(int ok)
+{
+    if (!ok) {
+        fprintf(stderr,"could not set up the transform: unsupported size or out of memory\n");
+        exit(1);
+    }
+}
+
+static
+FILE * open_file(const char * name,const char * mode)
+{
+    FILE * f = fopen(name,mode);
+    if (f == NULL) {
+        perror(name);
+        exit(1);
+    }
+    return f;
+}
+
 static
 void fft_file(FILE * fin,FILE * fout,int nfft,int isinverse)
 {
@@ -25,6 +48,7 @@ void fft_file(FILE * fin,FILE * fout,int nfft,int isinverse)
     buf = (kiss_fft_cpx*)malloc(sizeof(kiss_fft_cpx) * nfft );
     bufout = (kiss_fft_cpx*)malloc(sizeof(kiss_fft_cpx) * nfft );
     st = kiss_fft_alloc( nfft ,isinverse ,0,0);
+    check_alloc(st && buf && bufout);
 
     while (1) {
         size_t nread = fread(buf, sizeof(kiss_fft_cpx), nfft, fin);
@@ -47,16 +71,18 @@ void fft_filend(FILE * fin,FILE * fout,int *dims,int ndims,int isinverse)
 {
     kiss_fftnd_cfg st;
     kiss_fft_cpx *buf;
-    int dimprod=1,i;
+    size_t dimprod=1;
+    int i;
     for (i=0;i<ndims;++i) 
         dimprod *= dims[i];
 
     buf = (kiss_fft_cpx *) malloc (sizeof (kiss_fft_cpx) * dimprod);
     st = kiss_fftnd_alloc (dims, ndims, isinverse, 0, 0);
+    check_alloc(st && buf);
 
     while (1) {
         size_t nread = fread(buf, sizeof(kiss_fft_cpx), dimprod, fin);
-        if (nread == (size_t)dimprod) {
+        if (nread == dimprod) {
             kiss_fftnd(st, buf, buf);
             fwrite(buf, sizeof(kiss_fft_cpx), dimprod, fout);
             continue;
@@ -74,30 +100,32 @@ void fft_filend(FILE * fin,FILE * fout,int *dims,int ndims,int isinverse)
 static
 void fft_filend_real(FILE * fin,FILE * fout,int *dims,int ndims,int isinverse)
 {
-    int dimprod=1,i;
+    size_t dimother=1;
+    int i;
     kiss_fftndr_cfg st;
     void *ibuf;
     void *obuf;
-    int insize,outsize; // size in bytes
+    size_t insize,outsize; // size in scalars
 
-    for (i=0;i<ndims;++i) 
-        dimprod *= dims[i];
-    insize = outsize = dimprod;
-    int rdim = dims[ndims-1];
+    for (i=0;i<ndims-1;++i) 
+        dimother *= dims[i];
+    size_t rdim = dims[ndims-1];
+    insize = outsize = dimother*rdim;
 
     if (isinverse)
-        insize = insize*2*(rdim/2+1)/rdim;
+        insize = dimother*2*(rdim/2+1);
     else
-        outsize = outsize*2*(rdim/2+1)/rdim;
+        outsize = dimother*2*(rdim/2+1);
 
     ibuf = malloc(insize*sizeof(kiss_fft_scalar));
     obuf = malloc(outsize*sizeof(kiss_fft_scalar));
 
     st = kiss_fftndr_alloc(dims, ndims, isinverse, 0, 0);
+    check_alloc(st && ibuf && obuf);
 
     while (1) {
         size_t nread = fread(ibuf, sizeof(kiss_fft_scalar), insize, fin);
-        if (nread == (size_t)insize) {
+        if (nread == insize) {
             if (isinverse) {
                 kiss_fftndri(st,
                         (kiss_fft_cpx*)ibuf,
@@ -129,6 +157,7 @@ void fft_file_real(FILE * fin,FILE * fout,int nfft,int isinverse)
     rbuf = (kiss_fft_scalar*)malloc(sizeof(kiss_fft_scalar) * nfft );
     cbuf = (kiss_fft_cpx*)malloc(sizeof(kiss_fft_cpx) * (nfft/2+1) );
     st = kiss_fftr_alloc( nfft ,isinverse ,0,0);
+    check_alloc(st && rbuf && cbuf);
 
     if (isinverse==0) {
         while (1) {
@@ -170,7 +199,16 @@ int get_dims(char * arg,int * dims)
         p0 = strchr(arg,',');
         if (p0)
             *p0++ = '\0';
-        dims[ndims++] = atoi(arg);
+        if (ndims == MAXDIMS) {
+            fprintf(stderr,"too many dimensions, the maximum is %d\n",MAXDIMS);
+            exit(1);
+        }
+        dims[ndims] = atoi(arg);
+        if (dims[ndims] <= 0) {
+            fprintf(stderr,"bad dimension \"%s\"\n",arg);
+            exit(1);
+        }
+        ++ndims;
 //         fprintf(stderr,"dims[%d] = %d\n",ndims-1,dims[ndims-1]); 
         arg = p0;
     }while (p0);
@@ -184,7 +222,7 @@ int main(int argc,char ** argv)
     FILE *fin=stdin;
     FILE *fout=stdout;
     int ndims=1;
-    int dims[32];
+    int dims[MAXDIMS];
     dims[0] = 1024; /*default fft size*/
 
     while (1) {
@@ -208,13 +246,13 @@ int main(int argc,char ** argv)
 
     if ( optind < argc ) {
         if (strcmp("-",argv[optind]) !=0)
-            fin = fopen(argv[optind],"rb");
+            fin = open_file(argv[optind],"rb");
         ++optind;
     }
 
     if ( optind < argc ) {
         if ( strcmp("-",argv[optind]) !=0 ) 
-            fout = fopen(argv[optind],"wb");
+            fout = open_file(argv[optind],"wb");
         ++optind;
     }
 
