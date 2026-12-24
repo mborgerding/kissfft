@@ -55,6 +55,9 @@ add_kissfft_test_executable(tndalign test_nd_alignment.c)
 # unity build: compiles the library sources itself with KISS_FFT_MALLOC/FREE overridden
 add_kissfft_test_executable(tcustalloc test_custom_alloc.c)
 
+# includes ../tools/kiss_fastfir.c, so it does not depend on KISSFFT_TOOLS
+add_kissfft_test_executable(tfirargs test_fastfir_args.c)
+
 add_kissfft_test_executable(next_fast_size next_fast_size.c)
 
 add_kissfft_test_executable(testcpp testcpp.cc)
