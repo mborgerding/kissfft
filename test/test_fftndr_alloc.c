@@ -10,6 +10,8 @@
  *  1. valid even NxN sizes must not be rejected by the allocation size check
  *  2. an odd last dimension (unsupported by kiss_fftr) must make alloc fail
  *  3. ndims == 1 must produce the same spectrum as kiss_fftr
+ *  4. zero or negative dimensions, and ndims < 1, must make alloc fail instead
+ *     of returning a cfg that crashes the transform
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,6 +82,48 @@ static void test_int_overflow_rejected(void)
         fail("kiss_fftndr_alloc size query accepted dims whose product overflows int", dims[0], dims[1]);
 }
 
+/* both the size query and the allocation must refuse the shape */
+static void expect_rejected(const char *msg, const int *dims, int ndims)
+{
+    size_t len = 0;
+    kiss_fftndr_cfg cfg;
+
+    kiss_fftndr_alloc(dims, ndims, 0, NULL, &len);
+    if (len != (size_t)-1)
+        fail(msg, ndims, 0);
+    cfg = kiss_fftndr_alloc(dims, ndims, 0, NULL, NULL);
+    if (cfg != NULL)
+        fail(msg, ndims, 1);
+    kiss_fftndr_free(cfg);
+}
+
+static void test_invalid_shape_rejected(void)
+{
+    static const int zero[] = {0, 4};
+    static const int zero_mid[] = {4, 0, 4};
+    static const int neg[] = {-2, 4};
+    static const int neg_pair[] = {-2, -3, 4}; /* the product of the other dimensions is positive */
+    static const int guard[] = {4, 4}; /* passed as guard + 1, so that dims[-1] is readable */
+    size_t len = 0;
+    kiss_fftnd_cfg nd;
+
+    expect_rejected("kiss_fftndr_alloc accepted dims {0,4}", zero, 2);
+    expect_rejected("kiss_fftndr_alloc accepted dims {4,0,4}", zero_mid, 3);
+    expect_rejected("kiss_fftndr_alloc accepted dims {-2,4}", neg, 2);
+    expect_rejected("kiss_fftndr_alloc accepted dims {-2,-3,4}", neg_pair, 3);
+
+    kiss_fftnd_alloc(guard, -1, 0, NULL, &len);
+    if (len != (size_t)-1)
+        fail("kiss_fftnd_alloc size query accepted ndims == -1", -1, 0);
+    nd = kiss_fftnd_alloc(guard, -1, 0, NULL, NULL);
+    if (nd != NULL)
+        fail("kiss_fftnd_alloc accepted ndims == -1", -1, 1);
+    kiss_fft_free(nd);
+
+    fflush(stdout); /* without the check, the next call reads far outside the array */
+    expect_rejected("kiss_fftndr_alloc accepted ndims == 0", guard + 1, 0);
+}
+
 #ifndef USE_SIMD
 static void test_one_dimension_matches_fftr(void)
 {
@@ -116,6 +160,7 @@ int main(void)
     test_valid_sizes_accepted();
     test_odd_last_dim_rejected();
     test_int_overflow_rejected();
+    test_invalid_shape_rejected();
 #ifndef USE_SIMD
     test_one_dimension_matches_fftr();
 #endif
