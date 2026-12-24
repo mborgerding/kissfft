@@ -18,6 +18,10 @@
  *  2. kiss_fftndr: the nd state (which contains pointers) follows the real-FFT
  *     state, whose size need not be a multiple of the pointer size (int16_t)
  *
+ * kiss_fftnd_alloc checks its own layout and prints "Internal error" when the
+ * pieces do not add up to the size it asked for:
+ *  3. that check must not fire for a state larger than INT_MAX bytes
+ *
  * The private structs are visible because the library sources are compiled
  * into this test; the states are built in a caller-supplied, over-aligned
  * buffer, so the result depends only on the library's own layout code.
@@ -37,7 +41,18 @@
 # pragma GCC diagnostic ignored "-Wsign-compare"
 #endif
 #include "../kiss_fftr.c"
+/* count the layout complaints of kiss_fftnd_alloc instead of printing them */
+static int n_internal_error = 0;
+static int counting_fprintf(FILE *f, const char *msg)
+{
+    (void)f;
+    if (strstr(msg, "Internal error") != NULL)
+        ++n_internal_error;
+    return 0;
+}
+#define fprintf(f, msg) counting_fprintf(f, msg)
 #include "../kiss_fftnd.c"
+#undef fprintf
 #include "../kiss_fftndr.c"
 #if defined(__GNUC__) || defined(__clang__)
 # pragma GCC diagnostic pop
@@ -161,6 +176,28 @@ static void test_fftndr(const int *dims, int ndims)
     free(raw);
 }
 
+/* The state is allocated but no transform is run, so its tmpbuf stays untouched
+ * and costs address space rather than memory. */
+static void test_fftnd_above_int_max(void)
+{
+    int dims[2] = {1024, 1024};
+    kiss_fftnd_cfg st;
+
+    while ((double)dims[0] * dims[1] * sizeof(kiss_fft_cpx) <= INT_MAX)
+        dims[0] = dims[1] = dims[0] + 8;
+    n_internal_error = 0;
+    st = kiss_fftnd_alloc(dims, 2, 0, NULL, NULL);
+    if (st == NULL) {
+        printf("(note: no 2 GB block available for dims {%d,%d}, skipped)\n", dims[0], dims[1]);
+        return;
+    }
+    if (n_internal_error) {
+        printf("FAIL: kiss_fftnd_alloc dims {%d,%d}: false \"Internal error\" report\n", dims[0], dims[1]);
+        ++failures;
+    }
+    kiss_fft_free(st);
+}
+
 int main(void)
 {
     static const int d7[] = {7};
@@ -181,6 +218,8 @@ int main(void)
     test_fftndr(d346, 3);
     test_fftndr(d58, 2);
     test_fftndr(d23456, 5);
+
+    test_fftnd_above_int_max();
 
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
