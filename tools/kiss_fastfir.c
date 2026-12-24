@@ -36,6 +36,9 @@ typedef struct kiss_fastfir_state *kiss_fastfir_cfg;
 kiss_fastfir_cfg kiss_fastfir_alloc(const kffsamp_t * imp_resp,size_t n_imp_resp,
         size_t * nfft,void * mem,size_t*lenmem);
 
+/* returns NULL if out of memory, if n_imp_resp is 0, or if *nfft is shorter than
+ * the impulse response or not supported by the fft (odd, for real filtering) */
+
 /* see do_file_filter for usage */
 size_t kiss_fastfir( kiss_fastfir_cfg cfg, kffsamp_t * inbuf, kffsamp_t * outbuf, size_t n, size_t *offset);
 
@@ -62,7 +65,7 @@ kiss_fastfir_cfg kiss_fastfir_alloc(
         void * mem,size_t*lenmem)
 {
     kiss_fastfir_cfg st = NULL;
-    size_t len_fftcfg,len_ifftcfg;
+    size_t len_fftcfg=0,len_ifftcfg=0;
     size_t memneeded = sizeof(struct kiss_fastfir_state);
     char * ptr;
     size_t i;
@@ -71,6 +74,9 @@ kiss_fastfir_cfg kiss_fastfir_alloc(
     int n_freq_bins;
     if (pnfft)
         nfft=*pnfft;
+
+    if (n_imp_resp==0)
+        return NULL;
 
     if (nfft<=0) {
         /* determine fft size as next power of two at least 2x 
@@ -85,6 +91,9 @@ kiss_fastfir_cfg kiss_fastfir_alloc(
             nfft=MIN_FFT_LEN;
 #endif        
     }
+    if (nfft < n_imp_resp || nfft > INT_MAX)
+        return NULL; /* no room for the impulse response, or too long for the fft */
+
     if (pnfft)
         *pnfft = nfft;
 
@@ -99,6 +108,8 @@ kiss_fastfir_cfg kiss_fastfir_alloc(
     /*ifftcfg*/
     FFT_ALLOC (nfft, 1, NULL, &len_ifftcfg);
     memneeded += len_ifftcfg;  
+    if (len_fftcfg == 0 || len_ifftcfg == 0)
+        return NULL; /* nfft not supported */
     /* tmpbuf */
     memneeded += sizeof(kffsamp_t) * nfft;
     /* fir_freq_resp */
@@ -276,7 +287,7 @@ void direct_file_filter(
 
     nbuf = 4096;
     buf = (kffsamp_t *) malloc ( sizeof (kffsamp_t) * nbuf);
-    circbuf = (kffsamp_t *) malloc (sizeof (kffsamp_t) * nlag);
+    circbuf = (kffsamp_t *) malloc (sizeof (kffsamp_t) * n_imp_resp); /* nlag, but never 0 */
     if (!circbuf || !buf) {
         perror("circbuf allocation");
         exit(1);
@@ -340,11 +351,12 @@ void direct_file_filter(
             C_ADDTO(outval,tmp);
 #endif
 
-            circbuf[oldestlag++] = buf[k];
+            if (nlag) { /* a single tap needs no history */
+                circbuf[oldestlag++] = buf[k];
+                if (oldestlag == nlag)
+                    oldestlag = 0;
+            }
             buf[k] = outval;
-
-            if (oldestlag == nlag)
-                oldestlag = 0;
         }
 
         if (fwrite (buf, sizeof (buf[0]), nread, fout) != nread) {
@@ -375,6 +387,11 @@ void do_file_filter(
     fdout = fileno(fout);
 
     cfg=kiss_fastfir_alloc(imp_resp,n_imp_resp,&nfft,0,0);
+    if (cfg == NULL) {
+        fprintf(stderr,"could not set up a filter with %lu taps and nfft=%lu\n",
+                (unsigned long)n_imp_resp,(unsigned long)nfft);
+        exit(1);
+    }
 
     /* use length to minimize buffer shift*/
     n_samps_buf = nfft + 4*(nfft-n_imp_resp+1);
