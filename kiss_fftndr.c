@@ -36,10 +36,18 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
 
     kiss_fftndr_cfg st = NULL;
     size_t nr=0 , nd=0,ntmp=0;
-    int dimReal = dims[ndims-1];
-    size_t dimOther = prod(dims,ndims-1);
+    int dimReal;
+    size_t dimOther;
     size_t memneeded;
     char * ptr = NULL;
+
+    if (ndims < 1) { /* there must be a last (real) dimension */
+        if (lenmem!=NULL)
+            *lenmem = (size_t)(-1);
+        return NULL;
+    }
+    dimReal = dims[ndims-1];
+    dimOther = prod(dims,ndims-1);
 
     (void)kiss_fftr_alloc(dimReal,inverse_fft,NULL,&nr);
     if (nr == 0)
@@ -53,6 +61,11 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
         return NULL;
     }
     (void)kiss_fftnd_alloc(dims,ndims-1,inverse_fft,NULL,&nd);
+    if (nd == (size_t)(-1)) { /* rejected by kiss_fftnd, e.g. a zero or negative dimension */
+        if (lenmem!=NULL)
+            *lenmem = (size_t)(-1);
+        return NULL;
+    }
     ntmp =
         MAX( 2*dimOther , dimReal+2) * sizeof(kiss_fft_scalar)  // freq buffer for one pass
         + dimOther*(size_t)(dimReal+2) * sizeof(kiss_fft_scalar);  // large enough to hold entire input in case of in-place

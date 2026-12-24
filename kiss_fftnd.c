@@ -27,6 +27,12 @@ kiss_fftnd_cfg kiss_fftnd_alloc(const int *dims,int ndims,int inverse_fft,void*m
     size_t memneeded = KISS_FFT_PACK_SIZE_UP(sizeof(struct kiss_fftnd_state));
     char * ptr = NULL;
 
+    if (ndims < 0) {
+        if (lenmem != NULL)
+            *lenmem = (size_t)(-1);
+        return NULL;
+    }
+
     for (i=0;i<ndims;++i) {
         size_t sublen=0;
         /* reject invalid dims and products that overflow int (st->dimprod) or the tmpbuf size */
