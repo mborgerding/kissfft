@@ -112,10 +112,10 @@ void kiss_fftndr(kiss_fftndr_cfg st,const kiss_fft_scalar *timedata,kiss_fft_cpx
 
 void kiss_fftndri(kiss_fftndr_cfg st,const kiss_fft_cpx *freqdata,kiss_fft_scalar *timedata)
 {
-    int k1,k2;
-    int dimReal = st->dimReal;
-    int dimOther = st->dimOther;
-    int nrbins = dimReal/2+1;
+    size_t k1,k2;
+    size_t dimReal = (size_t)st->dimReal;
+    size_t dimOther = st->dimOther;
+    size_t nrbins = dimReal/2+1;
     kiss_fft_cpx * tmp1 = (kiss_fft_cpx*)st->tmpbuf; 
     kiss_fft_cpx * tmp2 = tmp1 + MAX(nrbins,dimOther);
 
