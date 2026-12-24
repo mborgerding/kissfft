@@ -13,6 +13,8 @@
  *  2. kiss_fft_alloc(0) and kiss_fftr_alloc(0) must fail
  *  3. kiss_fft_next_fast_size must not overflow int for n above the largest
  *     representable 2,3,5-smooth number (2125764000)
+ *  4. the byte counts of kiss_fftr_alloc, kiss_fftnd_alloc and kiss_fftndr_alloc
+ *     must not wrap around where size_t has 32 bits
  *
  * Huge allocations are never attempted: the nd tests only use the size query
  * and a small caller-supplied buffer, and the nfft == 0 objects are never
@@ -26,6 +28,7 @@
 #include "kiss_fft.h"
 #include "kiss_fftr.h"
 #include "kiss_fftnd.h"
+#include "kiss_fftndr.h"
 
 static int failures = 0;
 
@@ -151,12 +154,60 @@ static void test_next_fast_size(void)
     }
 }
 
+/* ---- 4. byte counts that overflow a 32 bit size_t ------------------------- */
+
+/* A size query may refuse the size (len untouched or (size_t)-1); otherwise the
+ * reported size must hold at least ncpx complex values. */
+static void check_query(const char *msg, size_t len, double ncpx, int nfft)
+{
+    if (len != 0 && len != (size_t)-1 && (double)len < ncpx * (double)sizeof(kiss_fft_cpx))
+        fail(msg, nfft, (long)len);
+}
+
+static void test_size_query_overflow(void)
+{
+    int shift;
+
+    /* just at and just below powers of two, where the limits of every datatype lie */
+    for (shift = 20; shift <= 30; ++shift) {
+        int d;
+        for (d = 0; d <= 4; d += 2) {
+            int n = (int)((1u << shift) - (unsigned)d);
+            int dims[2];
+            size_t len = 0;
+
+            /* n/2 twiddles, n/2 temporaries and n/4 super twiddles */
+            (void)kiss_fftr_alloc(n, 0, NULL, &len);
+            check_query("kiss_fftr_alloc size query wrapped around, nfft", len, 1.25 * n - 2, n);
+
+            /* n twiddles and n temporaries */
+            len = 0;
+            (void)kiss_fftnd_alloc(&n, 1, 0, NULL, &len);
+            check_query("kiss_fftnd_alloc size query wrapped around, dims[0]", len, 2.0 * n - 1, n);
+
+            /* a kiss_fftr cfg, plus n/2 values for one row and n/2 for the data */
+            dims[0] = 1;
+            dims[1] = n;
+            len = 0;
+            (void)kiss_fftndr_alloc(dims, 2, 0, NULL, &len);
+            check_query("kiss_fftndr_alloc size query wrapped around, dims[1]", len, 2.25 * n - 2, n);
+        }
+    }
+    {   /* the largest size kiss_fftnd_alloc used to accept */
+        size_t len = 0, lim = (size_t)-1 / 2 / sizeof(kiss_fft_cpx);
+        int n = lim > INT_MAX ? INT_MAX : (int)lim;
+        (void)kiss_fftnd_alloc(&n, 1, 0, NULL, &len);
+        check_query("kiss_fftnd_alloc size query wrapped around, dims[0]", len, 2.0 * n - 1, n);
+    }
+}
+
 int main(void)
 {
     test_nd_overflow(65536, 65536);
     test_nd_overflow(46342, 46342);
     test_zero_and_negative_size();
     test_next_fast_size();
+    test_size_query_overflow();
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }

@@ -45,9 +45,10 @@ kiss_fftndr_cfg kiss_fftndr_alloc(const int *dims,int ndims,int inverse_fft,void
     if (nr == 0)
         return NULL; /* dimReal not supported by kiss_fftr (e.g. odd) */
 
-    /* check for overflow: the buffers below need about 2*dimOther*(dimReal+2) scalars; keep a 2x margin */
+    /* check for overflow: the buffers and sub-configurations below need less than
+     * 6*dimOther*(dimReal+2) scalars; allow for 8 */
     /* kiss_fftnd counts the other dimensions in an int */
-    if (dimOther > INT_MAX || dimOther > (size_t)-1 / 4 / sizeof(kiss_fft_scalar) / ((size_t)dimReal + 2)) {
+    if (dimOther > INT_MAX || dimOther > (size_t)-1 / 8 / sizeof(kiss_fft_scalar) / ((size_t)dimReal + 2)) {
         if (lenmem!=NULL)
             *lenmem = (size_t)(-1);
         return NULL;
