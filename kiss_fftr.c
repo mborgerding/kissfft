@@ -30,6 +30,10 @@ kiss_fftr_cfg kiss_fftr_alloc(int nfft,int inverse_fft,void * mem,size_t * lenme
         KISS_FFT_ERROR("Real FFT optimization must be even and positive.");
         return NULL;
     }
+    /* the sizes below add up to at most 2 complex values per real sample plus the headers;
+     * refuse what could overflow a 32 bit size_t */
+    if ((size_t)nfft > (size_t)(-1) / 2 / sizeof(kiss_fft_cpx))
+        return NULL;
     nfft >>= 1;
 
     kiss_fft_alloc (nfft, inverse_fft, NULL, &subsize);
