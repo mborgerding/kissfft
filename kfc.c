@@ -7,6 +7,7 @@
  */
 
 #include "kfc.h"
+#include "kiss_fft_log.h"
 
 typedef struct cached_fft *kfc_cfg;
 
@@ -74,14 +75,24 @@ void kfc_cleanup(void)
     ncached=0;
     cache_root = NULL;
 }
+static void kfc_transform(int nfft,int inverse,const kiss_fft_cpx * fin,kiss_fft_cpx * fout)
+{
+    kiss_fft_cfg cfg = find_cached_fft(nfft,inverse);
+    if (cfg == NULL) {
+        KISS_FFT_ERROR("kfc: invalid nfft or out of memory.");
+        return;
+    }
+    kiss_fft( cfg,fin,fout );
+}
+
 void kfc_fft(int nfft, const kiss_fft_cpx * fin,kiss_fft_cpx * fout)
 {
-    kiss_fft( find_cached_fft(nfft,0),fin,fout );
+    kfc_transform( nfft,0,fin,fout );
 }
 
 void kfc_ifft(int nfft, const kiss_fft_cpx * fin,kiss_fft_cpx * fout)
 {
-    kiss_fft( find_cached_fft(nfft,1),fin,fout );
+    kfc_transform( nfft,1,fin,fout );
 }
 
 #ifdef KFC_TEST
