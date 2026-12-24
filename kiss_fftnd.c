@@ -15,7 +15,14 @@ struct kiss_fftnd_state{
     int *dims;
     kiss_fft_cfg *states; /* cfg states for each dimension */
     kiss_fft_cpx * tmpbuf; /*buffer capable of hold the entire input */
+    kiss_fft_cpx * colbuf; /*room for NCOLS columns, or NULL if the transform is small */
 };
+
+/* Transforms that do not fit in the L2 cache read their columns NCOLS at a time:
+ * neighboring columns share cache lines, so walking them one by one loads every line
+ * again for each column. Smaller transforms do not gain from the extra copy. */
+#define NCOLS 4
+#define COLBUF_MIN_BYTES (2*1024*1024)
 
 kiss_fftnd_cfg kiss_fftnd_alloc(const int *dims,int ndims,int inverse_fft,void*mem,size_t*lenmem)
 {
@@ -24,6 +31,8 @@ kiss_fftnd_cfg kiss_fftnd_alloc(const int *dims,int ndims,int inverse_fft,void*m
     kiss_fftnd_cfg st = NULL;
     int i;
     int dimprod=1;
+    int dimmax=1;
+    size_t colbytes=0;
     size_t memneeded = KISS_FFT_PACK_SIZE_UP(sizeof(struct kiss_fftnd_state));
     char * ptr = NULL;
 
@@ -39,10 +48,15 @@ kiss_fftnd_cfg kiss_fftnd_alloc(const int *dims,int ndims,int inverse_fft,void*m
         kiss_fft_alloc (dims[i], inverse_fft, NULL, &sublen);
         memneeded += KISS_FFT_PACK_SIZE_UP(sublen);   /* st->states[i] */
         dimprod *= dims[i];
+        if (dims[i] > dimmax)
+            dimmax = dims[i];
     }
     memneeded += KISS_FFT_PACK_SIZE_UP(sizeof(int) * ndims);/*  st->dims */
     memneeded += KISS_FFT_PACK_SIZE_UP(sizeof(void*) * ndims);/* st->states  */
     memneeded += KISS_FFT_PACK_SIZE_UP(sizeof(kiss_fft_cpx) * dimprod); /* st->tmpbuf */
+    if (sizeof(kiss_fft_cpx) * dimprod > COLBUF_MIN_BYTES && dimmax <= dimprod / (4*NCOLS)) /* adds at most 1/4 of tmpbuf */
+        colbytes = KISS_FFT_PACK_SIZE_UP(sizeof(kiss_fft_cpx) * NCOLS * dimmax);
+    memneeded += colbytes; /* st->colbuf */
 
     if (lenmem == NULL) {/* allocate for the caller*/
         ptr = (char *) KISS_FFT_MALLOC (memneeded);
@@ -67,6 +81,9 @@ kiss_fftnd_cfg kiss_fftnd_alloc(const int *dims,int ndims,int inverse_fft,void*m
 
     st->tmpbuf = (kiss_fft_cpx*)ptr;
     ptr += KISS_FFT_PACK_SIZE_UP(sizeof(kiss_fft_cpx) * dimprod);
+
+    st->colbuf = colbytes ? (kiss_fft_cpx*)ptr : NULL;
+    ptr += colbytes;
 
     for (i=0;i<ndims;++i) {
         size_t len;
@@ -96,6 +113,23 @@ The below code might give you some warm fuzzies and help convince you.
                );
     }
     return st;
+}
+
+/* fft the first columns of a curdim x stride matrix, NCOLS at a time; returns how many were done */
+static int fft_column_groups(kiss_fftnd_cfg st,kiss_fft_cfg cfg,const kiss_fft_cpx *bufin,kiss_fft_cpx *bufout,int curdim,int stride)
+{
+    int i,j,row;
+
+    for ( i=0 ; i+NCOLS<=stride ; i+=NCOLS ) {
+        for ( row=0 ; row<curdim ; ++row ) {
+            const kiss_fft_cpx * in = bufin+i+row*stride;
+            for ( j=0 ; j<NCOLS ; ++j )
+                st->colbuf[j*curdim+row] = in[j];
+        }
+        for ( j=0 ; j<NCOLS ; ++j )
+            kiss_fft( cfg, st->colbuf+j*curdim, bufout+(i+j)*curdim );
+    }
+    return i;
 }
 
 /*
@@ -186,7 +220,10 @@ void kiss_fftnd(kiss_fftnd_cfg st,const kiss_fft_cpx *fin,kiss_fft_cpx *fout)
         int curdim = st->dims[k];
         int stride = st->dimprod / curdim;
 
-        for ( i=0 ; i<stride ; ++i ) 
+        i = 0;
+        if (st->colbuf)
+            i = fft_column_groups( st, st->states[k], bufin, bufout, curdim, stride );
+        for ( ; i<stride ; ++i ) 
             kiss_fft_stride( st->states[k], bufin+i , bufout+i*curdim, stride );
 
         /*toggle back and forth between the two buffers*/
