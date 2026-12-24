@@ -22,6 +22,8 @@
  *  3. nothing is left allocated afterwards
  *  4. with USE_SIMD, overriding the allocator must still compile (the
  *     KISS_FFT_ALIGN_CHECK / KISS_FFT_ALIGN_SIZE_UP macros must stay defined)
+ *  5. kfc_fft and kfc_ifft return without touching the output when
+ *     KISS_FFT_MALLOC fails or nfft is invalid
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,6 +63,7 @@ static int n_foreign_free = 0;     /* KISS_FFT_FREE on a block KISS_FFT_MALLOC d
 static int n_unknown_free = 0;     /* free of a pointer nobody allocated */
 
 static int failures = 0;
+static int fail_next_malloc = 0; /* make the next KISS_FFT_MALLOC call return NULL */
 
 static void *real_malloc(size_t n)
 {
@@ -101,8 +104,13 @@ static void drop_block(int i)
 
 static void *test_malloc(size_t n)
 {
-    char *raw = (char *)real_malloc(n + ALLOC_ALIGN);
+    char *raw;
     void *user;
+    if (fail_next_malloc) {
+        fail_next_malloc = 0;
+        return NULL;
+    }
+    raw = (char *)real_malloc(n + ALLOC_ALIGN);
     if (raw == NULL)
         return NULL;
     user = (void *)(((uintptr_t)raw + ALLOC_ALIGN - 1) & ~(uintptr_t)(ALLOC_ALIGN - 1));
@@ -328,6 +336,47 @@ static void test_kfc(void)
     end_scenario("kfc");
 }
 
+static void test_kfc_without_cfg(void)
+{
+    kiss_fft_cpx in[8], out[8], before[8];
+
+    memset(in, 0, sizeof(in));
+    memset(out, 0x55, sizeof(out));
+    memcpy(before, out, sizeof(out));
+
+    begin_scenario();
+    kfc_fft(0, in, out);
+    kfc_ifft(-8, in, out);
+    fail_next_malloc = 1;
+    kfc_fft(8, in, out);
+    fail_next_malloc = 1;
+    kfc_ifft(8, in, out);
+    if (memcmp(before, out, sizeof(out)) != 0) {
+        printf("FAIL: kfc wrote output although it had no cfg\n");
+        ++failures;
+    }
+    if (ncached != 0) {
+        printf("FAIL: kfc cached %d cfg(s) that could not be created\n", ncached);
+        ++failures;
+    }
+
+    /* a failed size must work once memory is available again */
+    memset(&in[1], 0x11, sizeof(in[1])); /* any nonzero value; the inverse differs from the forward fft */
+    kfc_fft(8, in, out);
+    if (memcmp(before, out, sizeof(out)) == 0) {
+        printf("FAIL: kfc_fft(8) did not recover from a failed allocation\n");
+        ++failures;
+    }
+    memcpy(before, out, sizeof(out));
+    kfc_ifft(8, in, out);
+    if (memcmp(before, out, sizeof(out)) == 0) {
+        printf("FAIL: kfc_ifft(8) returned the forward transform\n");
+        ++failures;
+    }
+    kfc_cleanup();
+    end_scenario("kfc without cfg");
+}
+
 int main(void)
 {
     test_harness();
@@ -336,6 +385,7 @@ int main(void)
     test_kiss_fftnd();
     test_kiss_fftndr();
     test_kfc();
+    test_kfc_without_cfg();
     printf("%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;
 }
