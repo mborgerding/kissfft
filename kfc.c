@@ -24,41 +24,33 @@ static int ncached=0;
 static kiss_fft_cfg find_cached_fft(int nfft,int inverse)
 {
     size_t len = 0;
-    kfc_cfg  cur=cache_root;
-    kfc_cfg  prev=NULL;
-    while ( cur ) {
-        if ( cur->nfft == nfft && inverse == cur->inverse )
-            break;/*found the right node*/
-        prev = cur;
-        cur = prev->next;
+    kfc_cfg cur;
+    for (cur = cache_root; cur; cur = cur->next) {
+        if (cur->nfft == nfft && inverse == cur->inverse)
+            return cur->cfg;
     }
-    if (cur== NULL) {
-        /* no cached node found, need to create a new one*/
-        kiss_fft_alloc(nfft,inverse,0,&len);
-        if (len == 0)
-            return NULL; /* invalid nfft */
+    /* no cached node found, need to create a new one*/
+    kiss_fft_alloc(nfft,inverse,0,&len);
+    if (len == 0)
+        return NULL; /* invalid nfft */
 #ifdef USE_SIMD
-        int padding = (16-sizeof(struct cached_fft)) & 15;
-        // make sure the cfg aligns on a 16 byte boundary
-        len += padding;
+    int padding = (16-sizeof(struct cached_fft)) & 15;
+    // make sure the cfg aligns on a 16 byte boundary
+    len += padding;
 #endif
-        cur = (kfc_cfg)KISS_FFT_MALLOC((sizeof(struct cached_fft) + len ));
-        if (cur == NULL)
-            return NULL;
-        cur->cfg = (kiss_fft_cfg)(cur+1);
+    cur = (kfc_cfg)KISS_FFT_MALLOC((sizeof(struct cached_fft) + len ));
+    if (cur == NULL)
+        return NULL;
+    cur->cfg = (kiss_fft_cfg)(cur+1);
 #ifdef USE_SIMD
-        cur->cfg = (kiss_fft_cfg) ((char*)(cur+1)+padding);
+    cur->cfg = (kiss_fft_cfg) ((char*)(cur+1)+padding);
 #endif
-        kiss_fft_alloc(nfft,inverse,cur->cfg,&len);
-        cur->nfft=nfft;
-        cur->inverse=inverse;
-        cur->next = NULL;
-        if ( prev )
-            prev->next = cur;
-        else
-            cache_root = cur;
-        ++ncached;
-    }
+    kiss_fft_alloc(nfft,inverse,cur->cfg,&len);
+    cur->nfft=nfft;
+    cur->inverse=inverse;
+    cur->next = cache_root;
+    cache_root = cur;
+    ++ncached;
     return cur->cfg;
 }
 
