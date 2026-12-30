@@ -7,78 +7,98 @@
  */
 
 #include "kfc.h"
+#include "_kiss_fft_guts.h"
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+#endif
 
 typedef struct cached_fft *kfc_cfg;
 
 struct cached_fft
 {
-    int nfft;
-    int inverse;
-    kiss_fft_cfg cfg;
     kfc_cfg next;
+    /* Keep the variable-length plan last. Its type supplies the alignment. */
+    struct kiss_fft_state cfg;
 };
 
-static kfc_cfg cache_root=NULL;
-static int ncached=0;
+static kfc_cfg cache_root;
+#if defined(ATOMIC_POINTER_LOCK_FREE) && ATOMIC_POINTER_LOCK_FREE == 2
+/* Only the hint may change on hits. Cache misses and cleanup still need
+ * external synchronization, as before. */
+static _Atomic(kfc_cfg) last;
+#define KFC_LAST() atomic_load_explicit(&last, memory_order_relaxed)
+#define KFC_SET_LAST(p) atomic_store_explicit(&last, (p), memory_order_relaxed)
+#else
+#define KFC_LAST() NULL
+#define KFC_SET_LAST(p) ((void)0)
+#endif
 
-static kiss_fft_cfg find_cached_fft(int nfft,int inverse)
+static void kfc_transform(int nfft, const kiss_fft_cpx *fin, kiss_fft_cpx *fout, int inverse)
 {
     size_t len = 0;
-    kfc_cfg cur;
+    kfc_cfg cur = KFC_LAST();
+
+    if (cur && cur->cfg.nfft == nfft && cur->cfg.inverse == inverse)
+        goto transform;
+
     for (cur = cache_root; cur; cur = cur->next) {
-        if (cur->nfft == nfft && inverse == cur->inverse)
-            return cur->cfg;
+        if (cur->cfg.nfft == nfft && cur->cfg.inverse == inverse)
+            break;
     }
-    /* no cached node found, need to create a new one*/
-    kiss_fft_alloc(nfft,inverse,0,&len);
-    if (len == 0)
-        return NULL; /* invalid nfft */
-#ifdef USE_SIMD
-    int padding = (16-sizeof(struct cached_fft)) & 15;
-    // make sure the cfg aligns on a 16 byte boundary
-    len += padding;
-#endif
-    cur = (kfc_cfg)KISS_FFT_MALLOC((sizeof(struct cached_fft) + len ));
-    if (cur == NULL)
-        return NULL;
-    cur->cfg = (kiss_fft_cfg)(cur+1);
-#ifdef USE_SIMD
-    cur->cfg = (kiss_fft_cfg) ((char*)(cur+1)+padding);
-#endif
-    kiss_fft_alloc(nfft,inverse,cur->cfg,&len);
-    cur->nfft=nfft;
-    cur->inverse=inverse;
-    cur->next = cache_root;
-    cache_root = cur;
-    ++ncached;
-    return cur->cfg;
+
+    if (cur == NULL) {
+        kfc_cfg *link;
+        kiss_fft_alloc(nfft, inverse, NULL, &len);
+        if (len == 0)
+            return;
+        cur = (kfc_cfg)KISS_FFT_MALLOC(sizeof(*cur) - sizeof(cur->cfg) + len);
+        if (cur == NULL)
+            return;
+        kiss_fft_alloc(nfft, inverse, &cur->cfg, &len);
+
+        /* Keep the oldest and newest plans close even without a hint. */
+        link = cache_root ? &cache_root->next : &cache_root;
+        cur->next = *link;
+        *link = cur;
+    }
+
+    /* Do not evict the hint for the list head. With just two plans,
+     * alternating directions then needs no stores after warmup. */
+    if (cur != cache_root)
+        KFC_SET_LAST(cur);
+transform:
+    kiss_fft(&cur->cfg, fin, fout);
 }
 
 void kfc_cleanup(void)
 {
-    kfc_cfg  cur=cache_root;
-    kfc_cfg  next=NULL;
-    while (cur){
+    kfc_cfg cur = cache_root;
+    kfc_cfg next;
+    KFC_SET_LAST(NULL);
+    while (cur) {
         next = cur->next;
         KISS_FFT_FREE(cur);
-        cur=next;
+        cur = next;
     }
-    ncached=0;
     cache_root = NULL;
 }
 void kfc_fft(int nfft, const kiss_fft_cpx * fin,kiss_fft_cpx * fout)
 {
-    kiss_fft( find_cached_fft(nfft,0),fin,fout );
+    kfc_transform(nfft, fin, fout, 0);
 }
 
 void kfc_ifft(int nfft, const kiss_fft_cpx * fin,kiss_fft_cpx * fout)
 {
-    kiss_fft( find_cached_fft(nfft,1),fin,fout );
+    kfc_transform(nfft, fin, fout, 1);
 }
 
 #ifdef KFC_TEST
 static void check(int nc)
 {
+    int ncached = 0;
+    kfc_cfg cur;
+    for (cur = cache_root; cur; cur = cur->next)
+        ++ncached;
     if (ncached != nc) {
         fprintf(stderr,"ncached should be %d,but it is %d\n",nc,ncached);
         exit(1);
@@ -96,7 +116,18 @@ int main(void)
     check(1);
     kfc_ifft(512,buf1,buf2);
     check(2);
+    kfc_fft(256,buf1,buf2);
+    check(3);
+    kfc_fft(512,buf1,buf2);
+    kfc_ifft(512,buf1,buf2);
+    check(3);
     kfc_cleanup();
+    check(0);
+    kfc_ifft(512,buf1,buf2);
+    check(1);
+    kfc_cleanup();
+    check(0);
+    kfc_fft(0,buf1,buf2);
     check(0);
     return 0;
 }
