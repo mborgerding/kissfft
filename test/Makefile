@@ -45,6 +45,7 @@ ifneq ($(KISSFFT_OPENMP),1)
 	TESTREAL = tr-$(KISSFFT_DATATYPE)
 	TESTSIZEVAL = tsizeval-$(KISSFFT_DATATYPE)
 	TESTNDRALLOC = tndralloc-$(KISSFFT_DATATYPE)
+	TESTNDRTRANS = tndrtrans-$(KISSFFT_DATATYPE)
 	TESTNDALIGN = tndalign-$(KISSFFT_DATATYPE)
 	TESTCUSTOMALLOC = tcustalloc-$(KISSFFT_DATATYPE)
 	TESTKFC = tkfc-$(KISSFFT_DATATYPE)
@@ -58,6 +59,7 @@ else
 	TESTREAL = tr-$(KISSFFT_DATATYPE)-openmp
 	TESTSIZEVAL = tsizeval-$(KISSFFT_DATATYPE)-openmp
 	TESTNDRALLOC = tndralloc-$(KISSFFT_DATATYPE)-openmp
+	TESTNDRTRANS = tndrtrans-$(KISSFFT_DATATYPE)-openmp
 	TESTNDALIGN = tndalign-$(KISSFFT_DATATYPE)-openmp
 	TESTCUSTOMALLOC = tcustalloc-$(KISSFFT_DATATYPE)-openmp
 	TESTKFC = tkfc-$(KISSFFT_DATATYPE)-openmp
@@ -111,7 +113,7 @@ endif
 # Target: "make all"
 #
 
-all: $(BENCHKISS) $(SELFTEST) $(BENCHFFTW) $(TESTREAL) $(TESTSIZEVAL) $(TESTNDRALLOC) $(TESTNDALIGN) $(TESTCUSTOMALLOC) $(TESTKFC) $(TESTFASTFILT)
+all: $(BENCHKISS) $(SELFTEST) $(BENCHFFTW) $(TESTREAL) $(TESTSIZEVAL) $(TESTNDRALLOC) $(TESTNDRTRANS) $(TESTNDALIGN) $(TESTCUSTOMALLOC) $(TESTKFC) $(TESTFASTFILT)
 
 #
 # Individual test make rules
@@ -130,6 +132,9 @@ $(TESTSIZEVAL): test_size_validation.c
 	$(CC) -o $@ $(CFLAGS) $(TYPEFLAGS) $< -L.. -l$(KISSFFTLIB_SHORTNAME) -lm
 
 $(TESTNDRALLOC): test_fftndr_alloc.c
+	$(CC) -o $@ $(CFLAGS) $(TYPEFLAGS) $< -L.. -l$(KISSFFTLIB_SHORTNAME) -lm
+
+$(TESTNDRTRANS): test_fftndr_transpose.c
 	$(CC) -o $@ $(CFLAGS) $(TYPEFLAGS) $< -L.. -l$(KISSFFTLIB_SHORTNAME) -lm
 
 # includes ../kiss_fftr.c, ../kiss_fftnd.c and ../kiss_fftndr.c to reach their private structs
@@ -201,6 +206,8 @@ endif
 	@LD_LIBRARY_PATH="$(LD_LIBRARY_PATH):.." ./$(TESTSIZEVAL)
 	$(warning ======kiss_fftndr allocation regression test (type= $(KISSFFT_DATATYPE) ))
 	@LD_LIBRARY_PATH="$(LD_LIBRARY_PATH):.." ./$(TESTNDRALLOC)
+	$(warning ======kiss_fftndr tiled transpose regression test (type= $(KISSFFT_DATATYPE) ))
+	@LD_LIBRARY_PATH="$(LD_LIBRARY_PATH):.." ./$(TESTNDRTRANS)
 	$(warning ======multi-dimensional FFT state alignment regression test (type= $(KISSFFT_DATATYPE) ))
 	@LD_LIBRARY_PATH="$(LD_LIBRARY_PATH):.." ./$(TESTNDALIGN)
 	$(warning ======custom KISS_FFT_MALLOC/KISS_FFT_FREE regression test (type= $(KISSFFT_DATATYPE) ))
@@ -216,4 +223,4 @@ endif
 #
 
 clean:
-	rm -f *~ bm-* st-* tr-* tsizeval-* tndralloc-* tndalign-* tcustalloc-* kf-* tkfc-* ff-* fastfilt-* *.pyc *.pyo *.dat testcpp-* testsimd testsimd-* _test_library_dummy _test_library_dummy.c
+	rm -f *~ bm-* st-* tr-* tsizeval-* tndralloc-* tndrtrans-* tndalign-* tcustalloc-* kf-* tkfc-* ff-* fastfilt-* *.pyc *.pyo *.dat testcpp-* testsimd testsimd-* _test_library_dummy _test_library_dummy.c
