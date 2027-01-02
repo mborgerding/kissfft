@@ -12,180 +12,377 @@
  fixed or floating point complex numbers.  It also delares the kf_ internal functions.
  */
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
+# define KISS_FFT_RESTRICT restrict
+#elif defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+# define KISS_FFT_RESTRICT __restrict
+#else
+# define KISS_FFT_RESTRICT
+#endif
+
 static void kf_bfly2(
-        kiss_fft_cpx * Fout,
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
         const size_t fstride,
         const kiss_fft_cfg st,
         int m
         )
 {
-    kiss_fft_cpx * Fout2;
-    kiss_fft_cpx * tw1 = st->twiddles;
-    kiss_fft_cpx t;
-    Fout2 = Fout + m;
-    do{
-        C_FIXDIV(*Fout,2); C_FIXDIV(*Fout2,2);
+    const kiss_fft_cpx * KISS_FFT_RESTRICT tw = st->twiddles;
+    {
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout0 = Fout;
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout2 = Fout + m;
+        int k;
 
-        C_MUL (t,  *Fout2 , *tw1);
-        tw1 += fstride;
-        C_SUB( *Fout2 ,  *Fout , t );
-        C_ADDTO( *Fout ,  t );
-        ++Fout2;
-        ++Fout;
-    }while (--m);
+        for (k = 0; k < m; ++k) {
+            kiss_fft_cpx t;
+            kiss_fft_cpx f0 = Fout0[k];
+            kiss_fft_cpx f2 = Fout2[k];
+            C_FIXDIV(f0, 2); C_FIXDIV(f2, 2);
+
+            C_MUL(t, f2, tw[(size_t)k * fstride]);
+            C_SUB(Fout2[k], f0, t);
+            C_ADD(Fout0[k], f0, t);
+        }
+    }
 }
 
 static void kf_bfly4(
-        kiss_fft_cpx * Fout,
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
         const size_t fstride,
         const kiss_fft_cfg st,
         const size_t m
         )
 {
-    kiss_fft_cpx *tw1,*tw2,*tw3;
-    kiss_fft_cpx scratch[6];
-    size_t k=m;
-    const size_t m2=2*m;
-    const size_t m3=3*m;
+    const kiss_fft_cpx * KISS_FFT_RESTRICT tw = st->twiddles;
+    const size_t fstride2 = fstride * 2;
+    const size_t fstride3 = fstride * 3;
+    {
+        kiss_fft_cpx * KISS_FFT_RESTRICT F0 = Fout;
+        kiss_fft_cpx * KISS_FFT_RESTRICT F1 = Fout + m;
+        kiss_fft_cpx * KISS_FFT_RESTRICT F2 = Fout + 2 * m;
+        kiss_fft_cpx * KISS_FFT_RESTRICT F3 = Fout + 3 * m;
+        size_t k;
 
+        if (st->inverse) {
+            for (k = 0; k < m; ++k) {
+                kiss_fft_cpx scratch[6];
+                kiss_fft_cpx f0 = F0[k];
+                kiss_fft_cpx f1 = F1[k];
+                kiss_fft_cpx f2 = F2[k];
+                kiss_fft_cpx f3 = F3[k];
 
-    tw3 = tw2 = tw1 = st->twiddles;
+                C_FIXDIV(f0, 4); C_FIXDIV(f1, 4); C_FIXDIV(f2, 4); C_FIXDIV(f3, 4);
 
-    do {
-        C_FIXDIV(*Fout,4); C_FIXDIV(Fout[m],4); C_FIXDIV(Fout[m2],4); C_FIXDIV(Fout[m3],4);
+                C_MUL(scratch[0], f1, tw[k * fstride]);
+                C_MUL(scratch[1], f2, tw[k * fstride2]);
+                C_MUL(scratch[2], f3, tw[k * fstride3]);
 
-        C_MUL(scratch[0],Fout[m] , *tw1 );
-        C_MUL(scratch[1],Fout[m2] , *tw2 );
-        C_MUL(scratch[2],Fout[m3] , *tw3 );
+                C_SUB(scratch[5], f0, scratch[1]);
+                C_ADDTO(f0, scratch[1]);
+                C_ADD(scratch[3], scratch[0], scratch[2]);
+                C_SUB(scratch[4], scratch[0], scratch[2]);
+                C_SUB(F2[k], f0, scratch[3]);
+                C_ADD(F0[k], f0, scratch[3]);
 
-        C_SUB( scratch[5] , *Fout, scratch[1] );
-        C_ADDTO(*Fout, scratch[1]);
-        C_ADD( scratch[3] , scratch[0] , scratch[2] );
-        C_SUB( scratch[4] , scratch[0] , scratch[2] );
-        C_SUB( Fout[m2], *Fout, scratch[3] );
-        tw1 += fstride;
-        tw2 += fstride*2;
-        tw3 += fstride*3;
-        C_ADDTO( *Fout , scratch[3] );
+                F1[k].r = scratch[5].r - scratch[4].i;
+                F1[k].i = scratch[5].i + scratch[4].r;
+                F3[k].r = scratch[5].r + scratch[4].i;
+                F3[k].i = scratch[5].i - scratch[4].r;
+            }
+        } else {
+            for (k = 0; k < m; ++k) {
+                kiss_fft_cpx scratch[6];
+                kiss_fft_cpx f0 = F0[k];
+                kiss_fft_cpx f1 = F1[k];
+                kiss_fft_cpx f2 = F2[k];
+                kiss_fft_cpx f3 = F3[k];
 
-        if(st->inverse) {
-            Fout[m].r = scratch[5].r - scratch[4].i;
-            Fout[m].i = scratch[5].i + scratch[4].r;
-            Fout[m3].r = scratch[5].r + scratch[4].i;
-            Fout[m3].i = scratch[5].i - scratch[4].r;
-        }else{
-            Fout[m].r = scratch[5].r + scratch[4].i;
-            Fout[m].i = scratch[5].i - scratch[4].r;
-            Fout[m3].r = scratch[5].r - scratch[4].i;
-            Fout[m3].i = scratch[5].i + scratch[4].r;
+                C_FIXDIV(f0, 4); C_FIXDIV(f1, 4); C_FIXDIV(f2, 4); C_FIXDIV(f3, 4);
+
+                C_MUL(scratch[0], f1, tw[k * fstride]);
+                C_MUL(scratch[1], f2, tw[k * fstride2]);
+                C_MUL(scratch[2], f3, tw[k * fstride3]);
+
+                C_SUB(scratch[5], f0, scratch[1]);
+                C_ADDTO(f0, scratch[1]);
+                C_ADD(scratch[3], scratch[0], scratch[2]);
+                C_SUB(scratch[4], scratch[0], scratch[2]);
+                C_SUB(F2[k], f0, scratch[3]);
+                C_ADD(F0[k], f0, scratch[3]);
+
+                F1[k].r = scratch[5].r + scratch[4].i;
+                F1[k].i = scratch[5].i - scratch[4].r;
+                F3[k].r = scratch[5].r - scratch[4].i;
+                F3[k].i = scratch[5].i + scratch[4].r;
+            }
         }
-        ++Fout;
-    }while(--k);
+    }
 }
 
 static void kf_bfly3(
-         kiss_fft_cpx * Fout,
+         kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
          const size_t fstride,
          const kiss_fft_cfg st,
          size_t m
          )
 {
-     size_t k=m;
-     const size_t m2 = 2*m;
-     kiss_fft_cpx *tw1,*tw2;
-     kiss_fft_cpx scratch[5];
-     kiss_fft_cpx epi3;
-     epi3 = st->twiddles[fstride*m];
+     const kiss_fft_cpx * KISS_FFT_RESTRICT tw = st->twiddles;
+     const kiss_fft_scalar epi3i = tw[fstride * m].i;
+     const size_t fstride2 = fstride * 2;
+     {
+         kiss_fft_cpx * KISS_FFT_RESTRICT F0 = Fout;
+         kiss_fft_cpx * KISS_FFT_RESTRICT F1 = Fout + m;
+         kiss_fft_cpx * KISS_FFT_RESTRICT F2 = Fout + 2 * m;
+         size_t k;
 
-     tw1=tw2=st->twiddles;
+         for (k = 0; k < m; ++k) {
+             kiss_fft_cpx scratch[4];
+             kiss_fft_cpx f0 = F0[k];
+             kiss_fft_cpx f1 = F1[k];
+             kiss_fft_cpx f2 = F2[k];
+             kiss_fft_scalar mr, mi;
 
-     do{
-         C_FIXDIV(*Fout,3); C_FIXDIV(Fout[m],3); C_FIXDIV(Fout[m2],3);
+             C_FIXDIV(f0, 3); C_FIXDIV(f1, 3); C_FIXDIV(f2, 3);
 
-         C_MUL(scratch[1],Fout[m] , *tw1);
-         C_MUL(scratch[2],Fout[m2] , *tw2);
+             C_MUL(scratch[1], f1, tw[k * fstride]);
+             C_MUL(scratch[2], f2, tw[k * fstride2]);
 
-         C_ADD(scratch[3],scratch[1],scratch[2]);
-         C_SUB(scratch[0],scratch[1],scratch[2]);
-         tw1 += fstride;
-         tw2 += fstride*2;
+             C_ADD(scratch[3], scratch[1], scratch[2]);
+             C_SUB(scratch[0], scratch[1], scratch[2]);
 
-         Fout[m].r = Fout->r - HALF_OF(scratch[3].r);
-         Fout[m].i = Fout->i - HALF_OF(scratch[3].i);
+             mr = f0.r - HALF_OF(scratch[3].r);
+             mi = f0.i - HALF_OF(scratch[3].i);
 
-         C_MULBYSCALAR( scratch[0] , epi3.i );
+             C_MULBYSCALAR(scratch[0], epi3i);
 
-         C_ADDTO(*Fout,scratch[3]);
+             C_ADD(F0[k], f0, scratch[3]);
 
-         Fout[m2].r = Fout[m].r + scratch[0].i;
-         Fout[m2].i = Fout[m].i - scratch[0].r;
+             F2[k].r = mr + scratch[0].i;
+             F2[k].i = mi - scratch[0].r;
 
-         Fout[m].r -= scratch[0].i;
-         Fout[m].i += scratch[0].r;
-
-         ++Fout;
-     }while(--k);
+             F1[k].r = mr - scratch[0].i;
+             F1[k].i = mi + scratch[0].r;
+         }
+     }
 }
 
 static void kf_bfly5(
-        kiss_fft_cpx * Fout,
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
         const size_t fstride,
         const kiss_fft_cfg st,
         int m
         )
 {
-    kiss_fft_cpx *Fout0,*Fout1,*Fout2,*Fout3,*Fout4;
-    int u;
-    kiss_fft_cpx scratch[13];
-    kiss_fft_cpx * twiddles = st->twiddles;
-    kiss_fft_cpx *tw;
-    kiss_fft_cpx ya,yb;
-    ya = twiddles[fstride*m];
-    yb = twiddles[fstride*2*m];
+    const kiss_fft_cpx * KISS_FFT_RESTRICT tw = st->twiddles;
+    const kiss_fft_cpx ya = tw[fstride * (size_t)m];
+    const kiss_fft_cpx yb = tw[fstride * 2 * (size_t)m];
+    const size_t fstride2 = fstride * 2;
+    const size_t fstride3 = fstride * 3;
+    const size_t fstride4 = fstride * 4;
+    {
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout0 = Fout;
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout1 = Fout + m;
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout2 = Fout + 2 * m;
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout3 = Fout + 3 * m;
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout4 = Fout + 4 * m;
+        int u;
 
-    Fout0=Fout;
-    Fout1=Fout0+m;
-    Fout2=Fout0+2*m;
-    Fout3=Fout0+3*m;
-    Fout4=Fout0+4*m;
+        for (u = 0; u < m; ++u) {
+            size_t ku = (size_t)u;
+            kiss_fft_cpx scratch[13];
+            kiss_fft_cpx f0 = Fout0[u];
+            kiss_fft_cpx f1 = Fout1[u];
+            kiss_fft_cpx f2 = Fout2[u];
+            kiss_fft_cpx f3 = Fout3[u];
+            kiss_fft_cpx f4 = Fout4[u];
 
-    tw=st->twiddles;
-    for ( u=0; u<m; ++u ) {
-        C_FIXDIV( *Fout0,5); C_FIXDIV( *Fout1,5); C_FIXDIV( *Fout2,5); C_FIXDIV( *Fout3,5); C_FIXDIV( *Fout4,5);
-        scratch[0] = *Fout0;
+            C_FIXDIV(f0, 5); C_FIXDIV(f1, 5); C_FIXDIV(f2, 5); C_FIXDIV(f3, 5); C_FIXDIV(f4, 5);
+            scratch[0] = f0;
 
-        C_MUL(scratch[1] ,*Fout1, tw[u*fstride]);
-        C_MUL(scratch[2] ,*Fout2, tw[2*u*fstride]);
-        C_MUL(scratch[3] ,*Fout3, tw[3*u*fstride]);
-        C_MUL(scratch[4] ,*Fout4, tw[4*u*fstride]);
+            C_MUL(scratch[1], f1, tw[ku * fstride]);
+            C_MUL(scratch[2], f2, tw[ku * fstride2]);
+            C_MUL(scratch[3], f3, tw[ku * fstride3]);
+            C_MUL(scratch[4], f4, tw[ku * fstride4]);
 
-        C_ADD( scratch[7],scratch[1],scratch[4]);
-        C_SUB( scratch[10],scratch[1],scratch[4]);
-        C_ADD( scratch[8],scratch[2],scratch[3]);
-        C_SUB( scratch[9],scratch[2],scratch[3]);
+            C_ADD(scratch[7], scratch[1], scratch[4]);
+            C_SUB(scratch[10], scratch[1], scratch[4]);
+            C_ADD(scratch[8], scratch[2], scratch[3]);
+            C_SUB(scratch[9], scratch[2], scratch[3]);
 
-        Fout0->r += scratch[7].r + scratch[8].r;
-        Fout0->i += scratch[7].i + scratch[8].i;
+            Fout0[u].r = f0.r + (scratch[7].r + scratch[8].r);
+            Fout0[u].i = f0.i + (scratch[7].i + scratch[8].i);
 
-        scratch[5].r = scratch[0].r + S_MUL(scratch[7].r,ya.r) + S_MUL(scratch[8].r,yb.r);
-        scratch[5].i = scratch[0].i + S_MUL(scratch[7].i,ya.r) + S_MUL(scratch[8].i,yb.r);
+            scratch[5].r = scratch[0].r + S_MUL(scratch[7].r, ya.r) + S_MUL(scratch[8].r, yb.r);
+            scratch[5].i = scratch[0].i + S_MUL(scratch[7].i, ya.r) + S_MUL(scratch[8].i, yb.r);
 
-        scratch[6].r =  S_MUL(scratch[10].i,ya.i) + S_MUL(scratch[9].i,yb.i);
-        scratch[6].i = -S_MUL(scratch[10].r,ya.i) - S_MUL(scratch[9].r,yb.i);
+            scratch[6].r =  S_MUL(scratch[10].i, ya.i) + S_MUL(scratch[9].i, yb.i);
+            scratch[6].i = -S_MUL(scratch[10].r, ya.i) - S_MUL(scratch[9].r, yb.i);
 
-        C_SUB(*Fout1,scratch[5],scratch[6]);
-        C_ADD(*Fout4,scratch[5],scratch[6]);
+            C_SUB(Fout1[u], scratch[5], scratch[6]);
+            C_ADD(Fout4[u], scratch[5], scratch[6]);
 
-        scratch[11].r = scratch[0].r + S_MUL(scratch[7].r,yb.r) + S_MUL(scratch[8].r,ya.r);
-        scratch[11].i = scratch[0].i + S_MUL(scratch[7].i,yb.r) + S_MUL(scratch[8].i,ya.r);
-        scratch[12].r = - S_MUL(scratch[10].i,yb.i) + S_MUL(scratch[9].i,ya.i);
-        scratch[12].i = S_MUL(scratch[10].r,yb.i) - S_MUL(scratch[9].r,ya.i);
+            scratch[11].r = scratch[0].r + S_MUL(scratch[7].r, yb.r) + S_MUL(scratch[8].r, ya.r);
+            scratch[11].i = scratch[0].i + S_MUL(scratch[7].i, yb.r) + S_MUL(scratch[8].i, ya.r);
+            scratch[12].r = -S_MUL(scratch[10].i, yb.i) + S_MUL(scratch[9].i, ya.i);
+            scratch[12].i =  S_MUL(scratch[10].r, yb.i) - S_MUL(scratch[9].r, ya.i);
 
-        C_ADD(*Fout2,scratch[11],scratch[12]);
-        C_SUB(*Fout3,scratch[11],scratch[12]);
-
-        ++Fout0;++Fout1;++Fout2;++Fout3;++Fout4;
+            C_ADD(Fout2[u], scratch[11], scratch[12]);
+            C_SUB(Fout3[u], scratch[11], scratch[12]);
+        }
     }
+}
+
+/* Fused m == 1 leaf butterflies: gather strided inputs directly into registers
+ * without an intermediate Fout copy/reload, and elide twiddles[0] = (1, 0)
+ * multiplies on non-fixed-point builds. */
+static void kf_leaf2(
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
+        const kiss_fft_cpx * KISS_FFT_RESTRICT f,
+        const size_t step,
+        const kiss_fft_cfg st
+        )
+{
+    kiss_fft_cpx a = f[0];
+    kiss_fft_cpx b = f[step];
+    C_FIXDIV(a, 2); C_FIXDIV(b, 2);
+#ifdef FIXED_POINT
+    {
+        kiss_fft_cpx t;
+        C_MUL(t, b, st->twiddles[0]);
+        C_SUB(Fout[1], a, t);
+        C_ADD(Fout[0], a, t);
+    }
+#else
+    (void)st;
+    C_SUB(Fout[1], a, b);
+    C_ADD(Fout[0], a, b);
+#endif
+}
+
+static void kf_leaf4(
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
+        const kiss_fft_cpx * KISS_FFT_RESTRICT f,
+        const size_t step,
+        const kiss_fft_cfg st
+        )
+{
+    kiss_fft_cpx f0 = f[0];
+    kiss_fft_cpx f1 = f[step];
+    kiss_fft_cpx f2 = f[2 * step];
+    kiss_fft_cpx f3 = f[3 * step];
+    kiss_fft_cpx s3, s4, s5;
+    C_FIXDIV(f0, 4); C_FIXDIV(f1, 4); C_FIXDIV(f2, 4); C_FIXDIV(f3, 4);
+#ifdef FIXED_POINT
+    {
+        kiss_fft_cpx tw0 = st->twiddles[0];
+        kiss_fft_cpx t1, t2, t3;
+        C_MUL(t1, f1, tw0);
+        C_MUL(t2, f2, tw0);
+        C_MUL(t3, f3, tw0);
+        f1 = t1; f2 = t2; f3 = t3;
+    }
+#endif
+    C_SUB(s5, f0, f2);
+    C_ADDTO(f0, f2);
+    C_ADD(s3, f1, f3);
+    C_SUB(s4, f1, f3);
+    C_SUB(Fout[2], f0, s3);
+    C_ADD(Fout[0], f0, s3);
+    if (st->inverse) {
+        Fout[1].r = s5.r - s4.i;
+        Fout[1].i = s5.i + s4.r;
+        Fout[3].r = s5.r + s4.i;
+        Fout[3].i = s5.i - s4.r;
+    } else {
+        Fout[1].r = s5.r + s4.i;
+        Fout[1].i = s5.i - s4.r;
+        Fout[3].r = s5.r - s4.i;
+        Fout[3].i = s5.i + s4.r;
+    }
+}
+
+static void kf_leaf3(
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
+        const kiss_fft_cpx * KISS_FFT_RESTRICT f,
+        const size_t step,
+        const size_t fstride,
+        const kiss_fft_cfg st
+        )
+{
+    kiss_fft_cpx f0 = f[0];
+    kiss_fft_cpx f1 = f[step];
+    kiss_fft_cpx f2 = f[2 * step];
+    kiss_fft_cpx s0, s3;
+    const kiss_fft_scalar epi3i = st->twiddles[fstride].i;
+    kiss_fft_scalar mr, mi;
+    C_FIXDIV(f0, 3); C_FIXDIV(f1, 3); C_FIXDIV(f2, 3);
+#ifdef FIXED_POINT
+    {
+        kiss_fft_cpx tw0 = st->twiddles[0];
+        kiss_fft_cpx t1, t2;
+        C_MUL(t1, f1, tw0);
+        C_MUL(t2, f2, tw0);
+        f1 = t1; f2 = t2;
+    }
+#endif
+    C_ADD(s3, f1, f2);
+    C_SUB(s0, f1, f2);
+    mr = f0.r - HALF_OF(s3.r);
+    mi = f0.i - HALF_OF(s3.i);
+    C_MULBYSCALAR(s0, epi3i);
+    C_ADD(Fout[0], f0, s3);
+    Fout[2].r = mr + s0.i;
+    Fout[2].i = mi - s0.r;
+    Fout[1].r = mr - s0.i;
+    Fout[1].i = mi + s0.r;
+}
+
+static void kf_leaf5(
+        kiss_fft_cpx * KISS_FFT_RESTRICT Fout,
+        const kiss_fft_cpx * KISS_FFT_RESTRICT f,
+        const size_t step,
+        const size_t fstride,
+        const kiss_fft_cfg st
+        )
+{
+    kiss_fft_cpx f0 = f[0];
+    kiss_fft_cpx f1 = f[step];
+    kiss_fft_cpx f2 = f[2 * step];
+    kiss_fft_cpx f3 = f[3 * step];
+    kiss_fft_cpx f4 = f[4 * step];
+    kiss_fft_cpx s5, s6, s7, s8, s9, s10, s11, s12;
+    const kiss_fft_cpx ya = st->twiddles[fstride];
+    const kiss_fft_cpx yb = st->twiddles[2 * fstride];
+    C_FIXDIV(f0, 5); C_FIXDIV(f1, 5); C_FIXDIV(f2, 5); C_FIXDIV(f3, 5); C_FIXDIV(f4, 5);
+#ifdef FIXED_POINT
+    {
+        kiss_fft_cpx tw0 = st->twiddles[0];
+        kiss_fft_cpx t1, t2, t3, t4;
+        C_MUL(t1, f1, tw0);
+        C_MUL(t2, f2, tw0);
+        C_MUL(t3, f3, tw0);
+        C_MUL(t4, f4, tw0);
+        f1 = t1; f2 = t2; f3 = t3; f4 = t4;
+    }
+#endif
+    C_ADD(s7, f1, f4);
+    C_SUB(s10, f1, f4);
+    C_ADD(s8, f2, f3);
+    C_SUB(s9, f2, f3);
+    Fout[0].r = f0.r + (s7.r + s8.r);
+    Fout[0].i = f0.i + (s7.i + s8.i);
+    s5.r = f0.r + S_MUL(s7.r, ya.r) + S_MUL(s8.r, yb.r);
+    s5.i = f0.i + S_MUL(s7.i, ya.r) + S_MUL(s8.i, yb.r);
+    s6.r =  S_MUL(s10.i, ya.i) + S_MUL(s9.i, yb.i);
+    s6.i = -S_MUL(s10.r, ya.i) - S_MUL(s9.r, yb.i);
+    C_SUB(Fout[1], s5, s6);
+    C_ADD(Fout[4], s5, s6);
+    s11.r = f0.r + S_MUL(s7.r, yb.r) + S_MUL(s8.r, ya.r);
+    s11.i = f0.i + S_MUL(s7.i, yb.r) + S_MUL(s8.i, ya.r);
+    s12.r = -S_MUL(s10.i, yb.i) + S_MUL(s9.i, ya.i);
+    s12.i =  S_MUL(s10.r, yb.i) - S_MUL(s9.r, ya.i);
+    C_ADD(Fout[2], s11, s12);
+    C_SUB(Fout[3], s11, s12);
 }
 
 /* perform the butterfly for one stage of a mixed radix FFT */
@@ -272,10 +469,39 @@ void kf_work(
 #endif
 
     if (m==1) {
-        do{
-            *Fout = *f;
-            f += fstride*in_stride;
-        }while(++Fout != Fout_end );
+        const size_t step = fstride * (size_t)in_stride;
+        switch (p) {
+            case 2: kf_leaf2(Fout, f, step, st); return;
+            case 3: kf_leaf3(Fout, f, step, fstride, st); return;
+            case 4: kf_leaf4(Fout, f, step, st); return;
+            case 5: kf_leaf5(Fout, f, step, fstride, st); return;
+            default:
+                do{
+                    *Fout = *f;
+                    f += step;
+                }while(++Fout != Fout_end );
+                kf_bfly_generic(Fout_beg,fstride,st,1,p);
+                return;
+        }
+    }else if (factors[1] == 1 && factors[0] >= 2 && factors[0] <= 5) {
+        const int lp = factors[0];
+        const size_t lfstride = fstride * (size_t)p;
+        const size_t lstep = lfstride * (size_t)in_stride;
+        const size_t ostep = fstride * (size_t)in_stride;
+        switch (lp) {
+            case 4:
+                do { kf_leaf4(Fout, f, lstep, st); f += ostep; } while ((Fout += 4) != Fout_end);
+                break;
+            case 2:
+                do { kf_leaf2(Fout, f, lstep, st); f += ostep; } while ((Fout += 2) != Fout_end);
+                break;
+            case 3:
+                do { kf_leaf3(Fout, f, lstep, lfstride, st); f += ostep; } while ((Fout += 3) != Fout_end);
+                break;
+            case 5:
+                do { kf_leaf5(Fout, f, lstep, lfstride, st); f += ostep; } while ((Fout += 5) != Fout_end);
+                break;
+        }
     }else{
         do{
             // recursive call:
